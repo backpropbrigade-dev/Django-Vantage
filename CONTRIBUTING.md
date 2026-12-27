@@ -14,7 +14,7 @@ The project uses [uv](https://docs.astral.sh/uv/). Install it first — everythi
 follows from one command.
 
 ```bash
-git clone https://github.com/Pythondeveloper6/django-vantage
+git clone https://github.com/backpropbrigade-dev/Django-Vantage
 cd django-vantage
 uv sync --all-groups
 ```
