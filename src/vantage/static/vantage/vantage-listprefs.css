@@ -1,0 +1,301 @@
+/* django-vantage — the per-list customisation rail.
+ *
+ * Loaded only by list pages, on top of vantage.css. The container deliberately reuses
+ * `.v-filters` and `.v-filter-option` rather than restating them: this rail sits
+ * directly beneath the filter rail on the same page, and two panels that are almost
+ * but not quite alike read as a bug in the design rather than as two features.
+ *
+ * Everything here is either a token from vantage/theme.py or a length. No colour is
+ * spelled out, so a BRAND_COLOR change and a theme switch both reach this file for
+ * free.
+ */
+
+.v-listprefs {
+  margin-block-start: 1rem;
+}
+
+.v-listprefs-intro {
+  padding: 0 0.875rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  border-block-end: 1px solid var(--border);
+}
+
+/* The rail is narrow beside a table and full width beneath one, and it should look
+ * deliberate in both. Column flow rather than a media query on a breakpoint: the
+ * container is what decides, and `auto-fill` reads the container. */
+.v-listprefs-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+/* ── sections ─────────────────────────────────────────────────────────────── */
+
+.v-listprefs-section {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.v-listprefs-section:last-of-type {
+  border-block-end: none;
+}
+
+/* Side by side, the sections need a rule between them as well as under them. */
+.v-listprefs-body > .v-listprefs-section + .v-listprefs-section {
+  border-inline-start: 1px solid var(--border);
+}
+
+.v-listprefs-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.v-listprefs-title {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+}
+
+/* A section changed here is doing something a reader of panels.py cannot see, so it
+ * says so — the same promise the settings screen makes about settings.py. */
+.v-listprefs-flag {
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-radius: 999px;
+  padding: 0.0625rem 0.4375rem;
+}
+
+.v-listprefs-tag {
+  margin-inline-start: auto;
+  font-size: 0.625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+}
+
+/* ── controls ─────────────────────────────────────────────────────────────── */
+
+.v-listprefs-options {
+  display: grid;
+  gap: 0.125rem;
+  max-block-size: 14rem;
+  overflow-y: auto;
+}
+
+/* The section's own on/off switch sits above the list it governs, separated from it,
+ * because it is not one more item in that list. */
+.v-listprefs-toggle {
+  font-weight: 600;
+  padding-inline: 0;
+}
+
+.v-listprefs-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.v-listprefs-label {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-listprefs-field .v-select,
+.v-listprefs-field .v-input {
+  inline-size: auto;
+  max-inline-size: 60%;
+}
+
+.v-listprefs-order {
+  inline-size: 3.25rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── column sizing and pinning ────────────────────────────────────────────── */
+
+/* The "show this column" checkbox and its text, on their own — see the comment in
+ * list_prefs.html on why this is not the whole row's label any more. `flex: 1` is
+ * also what pushes the width, pin and order controls to the row's far end, the same
+ * job `margin-inline-start: auto` did on the order box alone before this had
+ * neighbours. */
+.v-listprefs-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.v-listprefs-width {
+  inline-size: 3.75rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-listprefs-pin {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.v-listprefs-pin:has(input:checked) {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.v-listprefs-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.v-listprefs-add .v-select,
+.v-listprefs-add .v-input {
+  flex: 1 1 6rem;
+  min-inline-size: 0;
+}
+
+.v-listprefs-add legend {
+  padding: 0;
+}
+
+/* ── section footer ───────────────────────────────────────────────────────── */
+
+.v-listprefs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.v-listprefs-actions .v-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+/* ── the scripted enhancement ─────────────────────────────────────────────── */
+
+/* Hidden only once the script has said so. The number boxes are the no-JavaScript way
+ * to reorder, so they must stay visible in every state where the buttons that replace
+ * them do not exist — including the seconds before a deferred script runs. */
+[data-prefs-enhanced] .v-listprefs-order {
+  display: none;
+}
+
+.v-listprefs-move {
+  display: none;
+  flex: none;
+  padding: 0;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  line-height: 1;
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-prefs-enhanced] .v-listprefs-move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v-listprefs-move:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.v-listprefs-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.v-listprefs-move:first-of-type {
+  margin-inline-start: auto;
+}
+
+/* A section switched off dims the controls it governs rather than removing them: the
+ * reader still needs to see what will come back when they switch it on again. */
+[data-prefs-dependent][data-prefs-off] {
+  opacity: 0.45;
+}
+
+
+/* ── docked in the page-action cluster ────────────────────────────────────── */
+/*
+ * It is a view setting, not content, so it sits with the other page-level controls
+ * rather than above the data pushing the table down. The panel is anchored to the
+ * trigger and scrolls itself, so six sections never stretch the page.
+ */
+
+.v-listprefs-docked {
+  position: relative;
+  /* The rail styles above space it away from the content it used to sit on top of.
+     Docked in the action cluster it must line up with its neighbours instead. */
+  margin-block-start: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.v-listprefs-trigger {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.v-listprefs-trigger::-webkit-details-marker { display: none; }
+.v-listprefs-docked[open] > .v-listprefs-trigger { background: var(--muted); }
+
+.v-listprefs-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 0.375rem);
+  z-index: 45;
+  inline-size: min(46rem, calc(100vw - 3rem));
+  max-block-size: min(34rem, calc(100vh - 8rem));
+  overflow-y: auto;
+  padding: 1rem 1.125rem;
+  text-align: start;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: var(--border-width, 1px) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+@media (max-width: 48rem) {
+  .v-listprefs-panel {
+    position: fixed;
+    inset-inline: 0.75rem;
+    inset-block-start: 4.25rem;
+  }
+}
