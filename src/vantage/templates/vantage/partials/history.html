@@ -1,0 +1,102 @@
+{% load i18n %}{% comment %}
+  The per-record history panel. Rendered only when the viewer may read the audit log —
+  `history` is None otherwise, not an empty list, because "nobody has touched this
+  record" and "you may not see who has" must not look the same.
+
+  When django-simple-history is installed and covers this model, its timeline renders
+  *alongside* ours rather than instead of it. The two answer different questions:
+  theirs is what the row looked like at each point, ours is who touched it, from where,
+  and through which panel. Neither is a substitute for the other, which is exactly why
+  we ship our own instead of requiring theirs.
+{% endcomment %}
+{% if history is not None %}
+  <section class="v-card v-history">
+    <div class="v-card-head">
+      <h2 class="v-card-title">{% translate "History" %}</h2>
+      {% if history %}<span class="v-badge">{{ history|length }}</span>{% endif %}
+      {% if history_url %}
+        <a class="v-btn v-btn-sm v-btn-ghost v-history-open" href="{{ history_url }}">{% translate "As it was…" %}</a>
+      {% endif %}
+    </div>
+
+    {% if history %}
+      <ol class="v-history-list">
+        {% for entry in history %}
+          <li class="v-history-item" data-action="{{ entry.action }}">
+            <div class="v-history-head">
+              <span class="v-audit-verb" data-action="{{ entry.action }}">{{ entry.get_action_display }}</span>
+              {% translate "Someone" as unknown_actor %}
+              <span class="v-history-who">{{ entry.actor_repr|default:unknown_actor }}</span>
+              {% if entry.agent_id %}<span class="v-badge" data-tone="primary">{% translate "Agent" %}</span>{% endif %}
+              <time class="v-history-when" datetime="{{ entry.created_at|date:'c' }}">
+                {{ entry.created_at|date:"Y-m-d H:i" }}
+              </time>
+            </div>
+            {% if entry.revealed_field %}
+              <p class="v-history-note">{% blocktranslate with name=entry.revealed_field %}Revealed <code>{{ name }}</code>.{% endblocktranslate %}</p>
+            {% elif entry.is_outside_panel %}
+              <p class="v-history-note"><span class="v-badge" data-tone="warning">{% translate "Outside the panel" %}</span> {% translate "Made by a script, the shell or other code, not through this panel." %}</p>
+            {% elif entry.restored_as_of %}
+              <p class="v-history-note">{% blocktranslate with when=entry.restored_as_of|date:"Y-m-d H:i" %}Restored from history, as of {{ when }}.{% endblocktranslate %}</p>
+            {% elif entry.action_name %}
+              <p class="v-history-note">{% blocktranslate with name=entry.action_name %}Ran <code>{{ name }}</code>.{% endblocktranslate %}</p>
+            {% endif %}
+            {% if entry.change_list %}
+              <dl class="v-diff">
+                {% for change in entry.change_list %}
+                  <div class="v-diff-row">
+                    <dt>{{ change.field }}</dt>
+                    <dd>
+                      {% if change.from is not None %}<del>{{ change.from }}</del>{% endif %}
+                      {% if change.from is not None and change.to is not None %}
+                        <span class="v-diff-arrow" aria-hidden="true">→</span>
+                      {% endif %}
+                      {% if change.to is not None %}<ins>{{ change.to }}</ins>{% endif %}
+                      {% if change.from is None and change.to is None %}
+                        <span class="v-diff-redacted">{% translate "changed — value not recorded" %}</span>
+                      {% endif %}
+                    </dd>
+                  </div>
+                {% endfor %}
+              </dl>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+      {% if history|length >= history_limit and audit_url %}
+        {% comment %} One blocktranslate for both sentences: the link text is part of the
+           thought, and languages that front the call to action need to move it. {% endcomment %}
+        <div class="v-card-body v-muted">
+          {% blocktranslate count counter=history_limit with url=audit_url %}Showing the most recent entry. <a href="{{ url }}">Open the full audit log</a>.{% plural %}Showing the most recent {{ counter }} entries. <a href="{{ url }}">Open the full audit log</a>.{% endblocktranslate %}
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="v-card-body v-muted">
+        {% translate "Nothing has been done to this record through the panel." %}
+      </div>
+    {% endif %}
+
+    {% if history_timeline %}
+      <div class="v-card-body v-history-external">
+        <h3 class="v-history-subtitle">{% translate "Row history" %}</h3>
+        {% comment %} "django-simple-history" is a package name, so it stays inside the
+           sentence as a literal rather than becoming a placeholder. {% endcomment %}
+        <p class="v-muted v-history-source">{% translate "From django-simple-history." %}</p>
+        <ol class="v-history-list">
+          {% for revision in history_timeline %}
+            <li class="v-history-item">
+              <div class="v-history-head">
+                <span class="v-audit-verb">{{ revision.type }}</span>
+                <span class="v-history-who">{{ revision.user|default:"—" }}</span>
+                <time class="v-history-when" datetime="{{ revision.date|date:'c' }}">
+                  {{ revision.date|date:"Y-m-d H:i" }}
+                </time>
+              </div>
+              {% if revision.reason %}<p class="v-history-note">{{ revision.reason }}</p>{% endif %}
+            </li>
+          {% endfor %}
+        </ol>
+      </div>
+    {% endif %}
+  </section>
+{% endif %}
