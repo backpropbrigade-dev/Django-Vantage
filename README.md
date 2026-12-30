@@ -506,7 +506,7 @@ Thank you for supporting independent open-source development!
 
 django-vantage is open source under the
 MIT licence.
-Copyright © 2026 Mahmoud Ahmed.
+Copyright © 2026 backpropbrigade-dev.
 
 You may use, modify and redistribute it, commercially or not, as long as the copyright notice
 and the licence text are kept in every copy or substantial portion of the code. If
