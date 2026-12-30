@@ -1,0 +1,245 @@
+{% load static vantage i18n %}<!doctype html>
+<html lang="{{ language_code }}"{% if ui_theme %} data-ui-theme="{{ ui_theme }}"{% endif %}{% if theme != "system" %} data-theme="{{ theme }}"{% endif %}{% if is_rtl %} dir="rtl"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}{{ page_title }} · {{ settings.SITE_TITLE }}{% endblock %}</title>
+{% if settings.FAVICON %}<link rel="icon" href="{% asset settings.FAVICON %}">{% endif %}
+
+{# Blocking and inline on purpose: a deferred script paints light first and flips. #}
+<script{{ csp_nonce_attr }}>{{ no_flash_script|safe }}</script>
+
+{% comment %}
+  Keep this the first <style> in <head>: the look picker swaps its text in place
+  (vantage.js finds it as `head > style`; an id would break the exact
+  `<style nonce="...">` the CSP tests and projects' own checks look for).
+{% endcomment %}
+<style{{ csp_nonce_attr }}>{{ theme_css|safe }}</style>
+{% if settings.USE_BUNDLES %}
+<link rel="stylesheet" href="{% static 'vantage/bundles/vantage-core.css' %}">
+<link rel="stylesheet" href="{% static 'vantage/vantage-sensitive.css' %}">
+{% else %}
+<link rel="stylesheet" href="{% static 'vantage/vantage.css' %}">
+<link rel="stylesheet" href="{% static 'vantage/vantage-audit.css' %}">
+{# Carries the skip link and the auth chrome; every panel screen needs the first. #}
+<link rel="stylesheet" href="{% static 'vantage/vantage-auth.css' %}">
+<link rel="stylesheet" href="{% static 'vantage/vantage-sensitive.css' %}">
+{# Phones and the drawer. Last of ours, so it can restack what the files above lay out; #}
+{# the media attribute keeps it off the critical path of every wider screen. #}
+<link rel="stylesheet" href="{% static 'vantage/vantage-mobile.css' %}" media="(max-width: 60rem)">
+{% endif %}
+{% if settings.CUSTOM_CSS %}<link rel="stylesheet" href="{% asset settings.CUSTOM_CSS %}">{% endif %}
+{% block head %}{% endblock %}
+</head>
+<body{% if may_reveal %} data-vantage-reveal="{{ reveal_seconds }}"{% endif %}>
+{% comment %}
+  WCAG 2.4.1. First element in the body and therefore the first tab stop, ahead of
+  the banners: a skip link placed after the thing it skips is decoration. The target
+  carries tabindex="-1" because without it Safari and Chrome move the scroll position
+  and leave focus behind on <body>.
+{% endcomment %}
+<a class="v-skip-link" href="#v-content">{% translate "Skip to main content" %}</a>
+
+{% comment %}
+  The banner is the environment control's default home, not a separate feature: it is
+  the same slot the top-bar arrangement can switch off, or move into the header as a
+  chip, in which case `topbar.banner` is empty and it renders there instead.
+{% endcomment %}
+{% if topbar.banner %}<div class="v-env-banner">{{ topbar.banner }}</div>{% endif %}
+
+{% if impersonating %}
+  {% comment %}
+    Loud on purpose. Someone acting as another account needs to be unable to forget
+    it, and anyone looking over their shoulder needs to see it too.
+  {% endcomment %}
+  <div class="v-impersonation-banner">
+    <span>
+      {% blocktranslate trimmed with username=user.get_username real_username=real_user.get_username %}
+        Acting as <strong>{{ username }}</strong>
+        — signed in as {{ real_username }}
+      {% endblocktranslate %}
+    </span>
+    <form method="post" action="{% url 'vantage:impersonate' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="v-btn v-btn-sm v-btn-secondary">{% translate "Stop impersonating" %}</button>
+    </form>
+  </div>
+{% endif %}
+
+{% if elevation %}
+  {% comment %}
+    Elevated access is on show for the same reason impersonation is: the person
+    holding it must not forget it, and whoever looks over their shoulder should see it.
+  {% endcomment %}
+  <div class="v-impersonation-banner v-elevation-banner" role="status">
+    {% icon "shield" %}
+    <span>
+      {% translate "Elevated access:" %}
+      {% for g in elevation.grants %}
+        <strong>{{ g.label }}</strong>
+        {% blocktranslate trimmed count counter=g.minutes_left with time=g.expires_at|time:"H:i" %}
+          until {{ time }} ({{ counter }} minute left)
+        {% plural %}
+          until {{ time }} ({{ counter }} minutes left)
+        {% endblocktranslate %}{% if not forloop.last %};{% endif %}
+      {% endfor %}
+    </span>
+    <form method="post" action="{% url 'vantage:break-glass-drop' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="v-btn v-btn-sm v-btn-secondary">{% translate "Drop elevation" %}</button>
+    </form>
+  </div>
+{% endif %}
+
+{% if read_only %}
+  <div class="v-readonly-banner">{% icon "shield" %}<span>{{ read_only }}</span></div>
+{% endif %}
+
+<div class="v-shell">
+  {% comment %}
+    A <div>, not an <aside>. The nav inside already publishes the landmark; wrapping
+    it in a complementary one as well tells a screen reader that the panel's primary
+    navigation is a sidebar of tangential content, which is the opposite of true.
+  {% endcomment %}
+  <div class="v-sidebar" id="v-sidebar">
+    {# aria-label: collapsed, the visible title and the logo are both display:none, #}
+    {# and the tile is aria-hidden, so the link would otherwise have no name at all. #}
+    <a class="v-brand" href="{% url 'vantage:dashboard' %}" aria-label="{{ settings.SITE_TITLE }}">
+      {% include "vantage/partials/brand.html" with mark_class="v-brand-mark" %}
+    </a>
+
+    <nav class="v-nav" aria-label="{% translate "Sections" %}">
+      {% for group in nav %}
+        <div class="v-nav-group">
+          {% if group.label %}
+            <div class="v-nav-group-label">
+              {% if group.icon %}{% icon group.icon %}{% endif %}{{ group.label }}
+            </div>
+          {% endif %}
+          {% for item in group.items %}
+            <a class="v-nav-item" href="{{ item.url }}"
+               {% if item|is_current:path %}aria-current="page"{% endif %}
+               {% if item.external %}target="_blank" rel="noopener noreferrer"{% endif %}>
+              {% icon item.icon|default:"box" %}
+              <span>{{ item.label }}</span>
+              {% if item.badge %}<span class="v-nav-count">{{ item.badge }}</span>{% endif %}
+              {% if item.external %}
+                {% comment %} aria-label on a plain <span> has no role to attach to and is widely
+                   ignored; visually hidden real text is announced everywhere. {% endcomment %}
+                <span class="v-sr-only">{% translate "(opens in a new tab)" %}</span>
+                <span class="v-nav-external" aria-hidden="true">↗</span>
+              {% endif %}
+            </a>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </nav>
+  </div>
+
+  <div class="v-main">
+    <header class="v-header">
+      {% comment %} aria-expanded is declared here, not only written by the script on first
+         click: a disclosure whose state appears after the first interaction is
+         announced as a plain button until then. {% endcomment %}
+      <button class="v-btn v-btn-ghost v-btn-icon" id="v-sidebar-toggle"
+              aria-label="{% translate "Toggle navigation" %}" aria-controls="v-sidebar"
+              aria-expanded="false">
+        {% icon "menu" %}
+      </button>
+
+      <nav class="v-breadcrumb" aria-label="{% translate "Breadcrumb" %}">
+        <a href="{% url 'vantage:dashboard' %}">{{ settings.SITE_TITLE }}</a>
+        {% for label, url in breadcrumbs %}
+          <span class="v-breadcrumb-sep" aria-hidden="true">{% icon "chevron-right" %}</span>
+          {% if url %}<a href="{{ url }}">{{ label }}</a>
+          {% else %}<span aria-current="page">{{ label }}</span>{% endif %}
+        {% endfor %}
+      </nav>
+
+      <div class="v-header-spacer"></div>
+
+      {% include "vantage/partials/topbar.html" %}
+    </header>
+
+    {% comment %}
+      Rendered in the shell rather than per page. A message set before a redirect
+      has to be displayed by whatever page the user lands on; if only some
+      templates render them, the rest silently consume the message and it
+      reappears later on an unrelated screen.
+
+      The container is always in the DOM, even with nothing in it. A live region
+      created at the same moment as its first message is not announced — assistive
+      technology has to be observing the node beforehand — so a container rendered
+      only `{% if messages %}` silently announces nothing, and gives script-inserted
+      toasts nowhere to land either. It collapses to zero height when empty.
+    {% endcomment %}
+    <div class="v-toasts" id="v-toasts" role="status" aria-live="polite">
+      {% for message in messages %}{% with undo=message|undo_offer %}
+        <div class="v-toast" data-level="{{ message.level_tag }}"{% if undo %} data-undo-remaining="{{ undo.remaining }}"{% endif %}>
+          {% comment %} The tint on the left edge is the only visual signal of severity, so the
+             word itself is carried in text for anyone the colour does not reach.
+
+             `level_tag` is an internal identifier ("success", "warning"…), not display
+             text, and capfirst on it would leave English in the page under every other
+             language. It is mapped to a translated word here instead. {% endcomment %}
+          {% if message.level_tag == "error" %}{% translate "Error" context "message severity" as severity %}
+          {% elif message.level_tag == "warning" %}{% translate "Warning" context "message severity" as severity %}
+          {% elif message.level_tag == "success" %}{% translate "Success" context "message severity" as severity %}
+          {% elif message.level_tag == "debug" %}{% translate "Debug" context "message severity" as severity %}
+          {% else %}{% translate "Info" context "message severity" as severity %}{% endif %}
+          <span class="v-toast-text"><span class="v-sr-only">{{ severity }}:</span> {{ message }}</span>
+          {% if undo %}
+            {% comment %} Hidden until vantage.js reveals it, so without JavaScript the change
+               behaves exactly as it did before undo existed: no button that outlives its
+               window, and nothing that only works for some visitors. The server enforces
+               the window either way; the script only keeps the button honest about it. {% endcomment %}
+            <form class="v-toast-undo" method="post" action="{% url 'vantage:undo' %}" data-undo-form hidden>
+              {% csrf_token %}
+              <input type="hidden" name="token" value="{{ undo.token }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path|default:path }}">
+              <button type="submit" class="v-toast-undo-button" aria-keyshortcuts="Control+Z Meta+Z">{% translate "Undo" %}</button>
+            </form>
+          {% endif %}
+          <button type="button" class="v-toast-close"
+                  aria-label="{% translate "Dismiss this message" %}">&times;</button>
+        </div>
+      {% endwith %}{% endfor %}
+    </div>
+
+    <main class="v-content" id="v-content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+{% comment %}
+  Django's JS translation catalogue, scoped to this package only — see
+  JavaScriptCatalog(packages=["vantage"]) in urls.py. Not deferred, and deliberately
+  first: every script below calls gettext()/ngettext(), so it has to have already run
+  by the time they do. vantage-i18n-fallback.js right after it is what keeps that safe
+  when the catalogue route 404s, a proxy strips it, or a project has not wired i18n at
+  all — it defines pass-through stand-ins only if the real ones never showed up, so
+  nothing downstream throws "gettext is not defined" and every string still renders,
+  in English, exactly as it was written. Both are external `<script src>` tags, not
+  inline blocks, so this needs no nonce and adds nothing for a strict
+  Content-Security-Policy to worry about — see security.py.
+{% endcomment %}
+<script src="{% url 'vantage:jsi18n' %}"></script>
+<script src="{% static 'vantage/vantage-i18n-fallback.js' %}"></script>
+{% if settings.USE_BUNDLES %}
+<script src="{% static 'vantage/bundles/vantage-core.js' %}" defer></script>
+{% else %}
+<script src="{% static 'vantage/vantage.js' %}" defer></script>
+{% endif %}
+<script src="{% static 'vantage/vantage-lightbox.js' %}" defer></script>
+{% if may_reveal %}
+  {% comment %} The reveal endpoint is a POST, so the page needs a CSRF token even when
+     nothing else on it is a form. Masked values stay plain bullets without it. {% endcomment %}
+  <div hidden data-vantage-reveal-csrf>{% csrf_token %}</div>
+  <script src="{% static 'vantage/vantage-sensitive.js' %}" defer></script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

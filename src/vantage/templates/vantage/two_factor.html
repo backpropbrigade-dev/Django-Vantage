@@ -1,0 +1,254 @@
+{% extends "vantage/base.html" %}
+{% load i18n %}
+
+{% comment %}
+  Four states, one page: newly issued recovery codes; on; being set up; off.
+
+  The secret appears only in the "being set up" state, and only for the account that
+  is setting it up. Once a code has confirmed it, nothing in the panel renders it again
+  — recovering it means switching two-factor sign-in off and setting it up afresh.
+
+  The recovery codes appear only in the response that created them. The page is sent
+  with Cache-Control: no-store, so the back button does not bring them back either.
+{% endcomment %}
+
+{% block content %}
+<div class="v-page-head">
+  <div>
+    <h1 class="v-page-title">{{ page_title }}</h1>
+    <p class="v-page-description">{{ page_description }}</p>
+  </div>
+</div>
+
+{% if new_codes %}
+  <section class="v-card v-auth-narrow" aria-labelledby="v-2fa-codes-title">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-codes-title">{% translate "Save your recovery codes" %}</h2>
+    </div>
+    <div class="v-card-body">
+      {% if just_enabled %}
+        <p role="status">{% translate "Two-factor sign-in is now on." %}</p>
+      {% endif %}
+      <p>
+        {% blocktranslate trimmed %}
+          Each code signs you in once if you lose your phone. Keep them somewhere safe,
+          such as a password manager. They will not be shown again.
+        {% endblocktranslate %}
+      </p>
+      <ul class="v-2fa-codes" aria-label="{% translate 'Recovery codes' %}">
+        {% for code in new_codes %}<li><code>{{ code }}</code></li>{% endfor %}
+      </ul>
+      <a class="v-btn v-btn-primary" href="{% if next %}{{ next }}{% else %}{% url 'vantage:two_factor' %}{% endif %}">
+        {% translate "I have saved them" %}
+      </a>
+    </div>
+  </section>
+
+{% elif enrol %}
+  <section class="v-card v-auth-narrow" aria-labelledby="v-2fa-setup-title">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-setup-title">{% if device %}{% blocktranslate trimmed with name=pending.name %}Add {{ name }}{% endblocktranslate %}{% else %}{% translate "Set up your authenticator app" %}{% endif %}</h2>
+    </div>
+    <div class="v-card-body">
+      <ol class="v-2fa-steps">
+        <li>
+          <p>
+            {% blocktranslate trimmed %}
+              In an authenticator app — Google Authenticator, Microsoft Authenticator,
+              1Password, Bitwarden or any other that supports time-based codes — add an
+              account and scan this code.
+            {% endblocktranslate %}
+          </p>
+          {% if enrol.qr %}<div class="v-2fa-qr">{{ enrol.qr }}</div>{% endif %}
+          <p class="v-muted">
+            {% if device %}{% blocktranslate trimmed with issuer=enrol.issuer name=pending.name %}
+              Cannot scan it? Choose to enter a key instead, name the entry something you will
+              recognise, such as {{ issuer }} ({{ name }}), and type:
+            {% endblocktranslate %}{% else %}{% blocktranslate trimmed with issuer=enrol.issuer %}
+              Cannot scan it? Choose to enter a key instead, name it {{ issuer }}, and type:
+            {% endblocktranslate %}{% endif %}
+          </p>
+          <p><code class="v-2fa-key" translate="no">{{ enrol.key }}</code></p>
+          <p class="v-muted">
+            <a href="{{ enrol.uri }}">{% translate "Or open it in an authenticator app on this device" %}</a>
+          </p>
+        </li>
+        <li>
+          {% if confirm_form.non_field_errors %}
+            <div class="v-auth-alert" role="alert" tabindex="-1" id="v-auth-summary">
+              {% for error in confirm_form.non_field_errors %}<span>{{ error }}</span>{% endfor %}
+            </div>
+          {% endif %}
+          <form method="post" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="confirm">
+            {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+            {% with field=confirm_form.code %}
+              <div class="v-auth-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                <p class="v-auth-help" id="{{ field.auto_id }}_help">{{ field.help_text }}</p>
+                {% if field.errors %}
+                  <p class="v-auth-error" id="{{ field.auto_id }}_error" role="alert">
+                    <span class="v-sr-only">{{ field.label }}:</span>
+                    {% for error in field.errors %}{{ error }} {% endfor %}
+                  </p>
+                {% endif %}
+              </div>
+            {% endwith %}
+            <button class="v-btn v-btn-primary" type="submit">{% if device %}{% translate "Confirm and add device" %}{% else %}{% translate "Confirm and turn on" %}{% endif %}</button>
+          </form>
+        </li>
+      </ol>
+      <form method="post" class="v-2fa-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="cancel">
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <button class="v-btn v-btn-ghost v-btn-sm" type="submit">{% translate "Cancel" %}</button>
+      </form>
+    </div>
+  </section>
+
+{% elif device %}
+  <section class="v-card v-auth-narrow" aria-labelledby="v-2fa-on-title">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-on-title">{% translate "Two-factor sign-in is on" %}</h2>
+    </div>
+    <div class="v-card-body">
+      <p>
+        {% blocktranslate trimmed %}
+          After your password, you are asked for a code from any of your authenticator
+          apps below. Each change on this page asks you to confirm it is you, with a
+          current code or your password.
+        {% endblocktranslate %}
+      </p>
+    </div>
+  </section>
+
+  <section class="v-card v-auth-narrow v-2fa-section" aria-labelledby="v-2fa-devices-title">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-devices-title">{% translate "Your devices" %}</h2>
+    </div>
+    <div class="v-card-body">
+      <ul class="v-2fa-devices">
+        {% for d in devices %}
+          {% with pk=d.pk|stringformat:"s" %}{% with section="remove-"|add:pk %}
+          <li class="v-2fa-device">
+            <div class="v-2fa-device-head">
+              <strong>{{ d.name }}</strong>
+              <span class="v-muted">
+                {% blocktranslate trimmed with added=d.confirmed_at|date:"DATE_FORMAT" %}Added {{ added }}{% endblocktranslate %}
+                &middot;
+                {% if d.last_used_at %}{% blocktranslate trimmed with used=d.last_used_at|date:"DATE_FORMAT" %}last used {{ used }}{% endblocktranslate %}{% else %}{% translate "never used" %}{% endif %}
+              </span>
+            </div>
+            <details class="v-2fa-remove"{% if failed == section %} open{% endif %}>
+              <summary class="v-btn v-btn-secondary v-btn-sm">{% translate "Remove" %}<span class="v-sr-only"> {{ d.name }}</span></summary>
+              <form method="post" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="remove">
+                <input type="hidden" name="device" value="{{ d.pk }}">
+                {% include "vantage/partials/two_factor_proof.html" %}
+                <button class="v-btn v-btn-destructive v-btn-sm" type="submit">{% blocktranslate trimmed with name=d.name %}Remove {{ name }}{% endblocktranslate %}</button>
+              </form>
+            </details>
+          </li>
+          {% endwith %}{% endwith %}
+        {% endfor %}
+      </ul>
+      <p class="v-muted">
+        {% blocktranslate trimmed count counter=remaining %}
+          {{ counter }} recovery code left.
+        {% plural %}
+          {{ counter }} recovery codes left.
+        {% endblocktranslate %}
+      </p>
+    </div>
+  </section>
+
+  {% if may_add %}
+    <section class="v-card v-auth-narrow v-2fa-section" aria-labelledby="v-2fa-add-title">
+      <div class="v-card-head">
+        <h2 class="v-card-title" id="v-2fa-add-title">{% translate "Add a device" %}</h2>
+      </div>
+      <div class="v-card-body">
+        <form method="post" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="start">
+          {% with field=name_form.name %}
+            <div class="v-auth-field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              <p class="v-auth-help">{{ field.help_text }}</p>
+            </div>
+          {% endwith %}
+          {% include "vantage/partials/two_factor_proof.html" with section="start" %}
+          <button class="v-btn v-btn-secondary" type="submit">{% translate "Add a device" %}</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="v-card v-auth-narrow v-2fa-section" aria-labelledby="v-2fa-codes-head">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-codes-head">{% translate "Recovery codes" %}</h2>
+    </div>
+    <div class="v-card-body">
+      <p class="v-muted">{% translate "Replacing them makes the old ones stop working." %}</p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="codes">
+        {% include "vantage/partials/two_factor_proof.html" with section="codes" %}
+        <button class="v-btn v-btn-secondary" type="submit">{% translate "New recovery codes" %}</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="v-card v-auth-narrow v-2fa-section v-2fa-danger" aria-labelledby="v-2fa-off-head">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-off-head">{% translate "Switch off two-factor sign-in" %}</h2>
+    </div>
+    <div class="v-card-body">
+      <p class="v-muted">
+        {% translate "This removes every device and all recovery codes, and your account goes back to a password alone." %}
+        {% if required %}
+          {% translate "Your role requires two-factor sign-in, so switching it off takes you straight back to setting it up." %}
+        {% endif %}
+      </p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="disable">
+        {% include "vantage/partials/two_factor_proof.html" with section="disable" %}
+        <button class="v-btn v-btn-destructive" type="submit">{% translate "Switch off" %}</button>
+      </form>
+    </div>
+  </section>
+
+{% else %}
+  <section class="v-card v-auth-narrow" aria-labelledby="v-2fa-off-title">
+    <div class="v-card-head">
+      <h2 class="v-card-title" id="v-2fa-off-title">{% translate "Two-factor sign-in is off" %}</h2>
+    </div>
+    <div class="v-card-body">
+      {% if required %}
+        <div class="v-auth-alert" role="alert">
+          <span class="v-auth-alert-label">{% translate "Required." %}</span>
+          <span>{% translate "Your role requires two-factor sign-in. Set it up to carry on using the panel." %}</span>
+        </div>
+      {% endif %}
+      <p>
+        {% blocktranslate trimmed %}
+          With it on, signing in takes your password and a code from an app on your
+          phone, so a leaked password is not enough on its own.
+        {% endblocktranslate %}
+      </p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="start">
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <button class="v-btn v-btn-primary" type="submit">{% translate "Set it up" %}</button>
+      </form>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

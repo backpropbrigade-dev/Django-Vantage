@@ -1,0 +1,492 @@
+{% extends "vantage/base.html" %}
+{% load static vantage vantage_inline vantage_slots i18n %}
+
+{% block head %}{% if list_modes or not list_mode.is_table %}<link rel="stylesheet" href="{% static 'vantage/vantage-listviews.css' %}">{% endif %}{% endblock %}
+
+{% block content %}
+{% comment %}
+  Resolved once, then handed to every tag that needs it. The allowlist behind it walks
+  the model's fields and re-derives what the change form would allow, so recomputing it
+  per cell on a fifty-row page would be a quiet cost on exactly the models that are
+  already the widest. Inside the block on purpose: a tag outside one never runs in a
+  template that extends another.
+{% endcomment %}
+{% inline_config panel as inline %}
+<div class="v-page-head">
+  <div>
+    <h1 class="v-page-title">{{ panel.get_label_plural }}</h1>
+    {% if panel.description %}<p class="v-page-description">{{ panel.description }}</p>{% endif %}
+  </div>
+  <div class="v-page-actions">
+    {% if list_prefs %}{% include "vantage/partials/list_prefs.html" %}{% endif %}
+    {% comment %}
+      Every link carries the active search, filters and sort, so you export what you
+      are looking at rather than the whole table.
+    {% endcomment %}
+    <details class="v-export">
+      <summary class="v-btn v-btn-ghost">{% translate "Export" %}</summary>
+      <div class="v-export-menu">
+        {% for fmt, label in export_formats %}
+          <a href="?{% querystring_replace export=fmt page=None %}">{{ label }}</a>
+        {% endfor %}
+      </div>
+    </details>
+    {% if "add" in allowed %}
+      <a class="v-btn v-btn-ghost" href="{% url "vantage:"|add:panel.slug|add:"-import" %}">
+        {% icon "upload" %}
+        <span>{% translate "Import CSV" %}</span>
+      </a>
+      <a class="v-btn v-btn-primary" href="{% url "vantage:"|add:panel.slug|add:"-add" %}">
+        {% icon "plus" %}
+        <span>{% blocktranslate with label=panel.get_label|lower %}Add {{ label }}{% endblocktranslate %}</span>
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+{% slot "before_list" %}
+
+{% comment %}
+  One element wraps the whole list: the control band, the filter rail and the table.
+
+  It carries data-grid, and that is why it is out here rather than around the table
+  alone. vantage-grid.js resolves every control it owns with root.querySelector, so
+  the density and column buttons have to be inside this element — widening it is what
+  allowed four stacked control strips to collapse into one band *above* the two
+  columns. That is also what puts the rail and the data on one baseline: neither
+  column opens with a line of chrome that the other one lacks.
+
+  The page links are handed over as data rather than scraped from the pagination
+  block below, so `[` and `]` carry the active search, filters and sort — the server
+  already built those URLs correctly once.
+{% endcomment %}
+<div class="v-grid" data-grid data-grid-model="{{ panel.slug }}"
+     {% if page.has_previous %}data-prev-url="?{% querystring_replace page=page.previous_page_number %}"{% endif %}
+     {% if page.has_next %}data-next-url="?{% querystring_replace page=page.next_page_number %}"{% endif %}
+     {% if inline.enabled and rows %}data-inline data-inline-save-url="{{ inline.save_url }}" data-inline-validate-url="{{ inline.validate_url }}"{% endif %}
+     {% if list_prefs %}data-col-width-min="{{ list_prefs.column_width_min }}" data-col-width-max="{{ list_prefs.column_width_max }}"{% endif %}>
+
+{% if list_tabs %}
+  <nav class="v-list-tabs" aria-label="{% translate "Quick filters" %}">
+    {% for tab in list_tabs %}
+      <a class="v-list-tab{% if tab.active %} is-active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>
+        <span>{{ tab.label }}</span>
+        {% if tab.count is not None %}<span class="v-list-tab-count">{{ tab.count }}</span>{% endif %}
+      </a>
+    {% endfor %}
+  </nav>
+{% endif %}
+
+{% if searchable or rows or saved_view_write_url or timeline_field or patterns.soft_delete or has_active_filters or list_modes %}
+  {% include "vantage/partials/list_toolbar.html" %}
+{% endif %}
+
+{% comment %}
+  The rail sits beside the table on a wide screen and stacks above it on a narrow one,
+  which is the grid doing it — no second markup path and no breakpoint-specific DOM.
+{% endcomment %}
+<div class="v-list-layout{% if not filters %} v-list-layout-bare{% endif %}">
+  {% if filters %}
+    <aside class="v-list-rail" aria-label="{% translate "Filters" %}">
+      {% include "vantage/partials/filters.html" %}
+    </aside>
+  {% endif %}
+
+  <div class="v-list-main">
+    {% if analytics.stats or analytics.charts or analytics.deferred %}
+      {% include "vantage/partials/analytics.html" %}
+    {% endif %}
+
+    {% if confirming %}
+  <div class="v-card v-confirm">
+    <div class="v-card-head">
+      <h2 class="v-card-title">{{ confirming.label }}?</h2>
+    </div>
+    <div class="v-card-body">
+      <p>{{ confirm_text }}</p>
+      <p class="v-muted">{% blocktranslate %}This will apply to {{ confirm_scope }}.{% endblocktranslate %}</p>
+      <form method="post" class="v-confirm-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="{{ confirming.name }}">
+        <input type="hidden" name="confirmed" value="1">
+        <input type="hidden" name="select_all" value="{% if confirm_selection.select_all %}1{% endif %}">
+        {% for pk in confirm_selection.ids %}
+          <input type="hidden" name="selected" value="{{ pk }}">
+        {% endfor %}
+        {% for pk in confirm_selection.excluded %}
+          <input type="hidden" name="excluded" value="{{ pk }}">
+        {% endfor %}
+        <a class="v-btn v-btn-ghost" href="{{ request.get_full_path }}">{% translate "Cancel" %}</a>
+        <button class="v-btn {% if confirming.destructive %}v-btn-destructive{% else %}v-btn-primary{% endif %}">
+          {% blocktranslate with label=confirming.label count counter=confirm_count %}{{ label }} {{ counter }} record{% plural %}{{ label }} {{ counter }} records{% endblocktranslate %}
+        </button>
+      </form>
+    </div>
+  </div>
+{% endif %}
+
+{% comment %}
+  The table is one list view among several (vantage.listviews). Every other mode is a
+  template of its own, rendered in this same slot: under the same control band, beside
+  the same filter rail and below the same stats strip, which is how a board or a map
+  honours the search and the filters without knowing they exist.
+{% endcomment %}
+{% if not list_mode.is_table %}
+  {% include list_mode.template %}
+{% else %}
+{% comment %}
+  The keyboard handlers bind to the table inside the grid element, never to the
+  document, which is how the single-character shortcuts stay compliant with WCAG
+  2.1.4 (exemption 3, "active only when the component has focus").
+{% endcomment %}
+<form method="post" id="v-action-form">
+{% csrf_token %}
+<input type="hidden" name="select_all" value="" data-select-all>
+
+{% comment %}
+  Selection exists when there is something to do with it, and bulk edit is something to
+  do with it on every model — so the checkboxes are no longer gated on the panel having
+  declared actions. "change" is the permission the bulk edit page itself requires, so
+  offering the selection to somebody who lacks it would be offering a control that
+  cannot lead anywhere.
+{% endcomment %}
+{% if actions or "change" in allowed %}
+  <div class="v-action-bar" data-action-bar data-total="{{ paginator.count }}" hidden>
+    {% comment %}
+      A live region, because ticking a checkbox is otherwise silent: the count is the
+      only feedback that the selection changed, and it is the number every destructive
+      button in this bar acts on. role="status" rather than aria-live alone so the bar
+      appearing from hidden is announced too, not just later edits to the text.
+    {% endcomment %}
+    <span class="v-action-count" data-selection-count
+          role="status" aria-live="polite" aria-atomic="true"></span>
+    <button type="button" class="v-btn v-btn-ghost v-btn-sm" data-select-all-matching hidden>
+      {% translate "Select all matching" %}
+    </button>
+    <div class="v-action-bar-spacer"></div>
+    {# Shown only on a phone, where the bar is a sheet: the visible way to dismiss it. #}
+    <button type="button" class="v-btn v-btn-ghost v-btn-sm v-action-close" data-action-close>
+      {% translate "Clear selection" %}
+    </button>
+    {% if "change" in allowed %}
+      {% comment %}
+        formaction rather than a link: the selection lives in this form's fields, and a
+        link would arrive with no idea which rows were meant. The query string goes with
+        it because the predicate behind "select all matching" is the page's own filters.
+      {% endcomment %}
+      <button class="v-btn v-btn-sm v-btn-secondary" formnovalidate
+              formaction="{% url "vantage:"|add:panel.slug|add:"-bulk-edit" %}?{{ request.GET.urlencode }}">
+        {% icon "pencil" %}{% translate "Bulk edit" %}
+      </button>
+    {% endif %}
+    {% for act in actions %}
+      <button class="v-btn v-btn-sm {% if act.destructive %}v-btn-destructive{% else %}v-btn-secondary{% endif %}"
+              name="action" value="{{ act.name }}">
+        {% if act.icon %}{% icon act.icon %}{% endif %}{{ act.label }}
+      </button>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="v-table-wrap">
+      {% if rows %}
+        {% comment %}
+          role="grid" turns the td elements into gridcells per HTML-AAM, which is what
+          licenses arrow-key navigation inside a thing a screen reader still calls a table.
+
+          aria-rowcount is the size of the whole result set and aria-rowindex is the
+          absolute position of each row in it, not its position on this page. Without
+          that, page 7 of a 350-record list announces "row 3 of 50" seven times over.
+
+          Exactly one element in the table carries tabindex="0" (the first row); every
+          focusable thing inside a cell is taken out of the tab order and reached with
+          the arrow keys instead. That is the APG grid contract: Tab enters, Tab leaves.
+        {% endcomment %}
+        {% comment %}
+          Resolved once rather than per row: the column only exists when something
+          fills it, and an empty trailing cell on every row is worse than none.
+        {% endcomment %}
+        {% slot_filled "row_actions" as has_row_actions %}
+        <table class="v-table" role="grid" aria-rowcount="{{ paginator.count }}"
+               aria-label="{{ panel.get_label_plural }}">
+          <thead>
+            <tr role="row" data-grid-row data-grid-head tabindex="-1">
+              {% if actions or "change" in allowed %}
+                <th scope="col" class="v-select-cell">
+                  <input type="checkbox" data-select-page tabindex="-1"
+                         aria-label="{% translate "Select all rows on this page" %}">
+                </th>
+              {% endif %}
+              {% comment %}
+                Width and pin are read straight off list_prefs.spec rather than off
+                `column`: `columns` is built in views.py from panel.get_list_display,
+                which already carries a resized/pinned override through the same
+                cascade, but not the width or the pin state themselves — those are
+                presentation only, so they are looked up here instead of threading a
+                new field through a view this feature does not own.
+
+                data-col-pinned and the width style are only written on the <th>: a
+                <td> has no column *name* in this loop to look either up against (only
+                the row's own cell values), and table-layout: fixed already applies a
+                <th>'s width to the whole column without any help from its <td>s.
+                vantage-grid.js copies data-col-pinned onto the body and footer cells
+                itself, by data-col-index, the same way it already does for hide/show.
+              {% endcomment %}
+              {% for column in columns %}
+                {% with col_width=list_prefs.spec.column_widths|dict_get:column.name %}
+                <th scope="col" data-col-index="{{ forloop.counter0 }}"
+                    data-col-name="{{ column.name }}" data-col-label="{{ column.label }}"
+                    class="v-col"
+                    {% if column.active %}aria-sort="{% if column.descending %}descending{% else %}ascending{% endif %}"{% endif %}
+                    {% if column.name in list_prefs.spec.pinned_columns %}data-col-pinned{% endif %}
+                    {% if col_width %}data-col-width="{{ col_width }}" style="inline-size: {{ col_width }}px"{% endif %}>
+                  <div class="v-col-head">
+                    {% if column.sortable %}
+                      <a class="v-sort" tabindex="-1"
+                         href="?{% querystring_replace sort=column.next page=None %}">
+                        {{ column.label }}
+                        {% if column.active %}<span aria-hidden="true">{% if column.descending %}↓{% else %}↑{% endif %}</span>{% endif %}
+                      </a>
+                    {% else %}<span class="v-col-head-label">{{ column.label }}</span>{% endif %}
+                    {% comment %}
+                      tabindex="-1" like every other in-row control: reached by the
+                      grid's own ArrowRight/ArrowLeft cycling, never by Tab — the
+                      roving-tabindex contract in vantage-grid.js does not gain a
+                      second tab stop just because a column grew a second control.
+                    {% endcomment %}
+                    <button type="button" class="v-col-pin" data-col-pin="{{ column.name }}"
+                            tabindex="-1"
+                            aria-pressed="{% if column.name in list_prefs.spec.pinned_columns %}true{% else %}false{% endif %}"
+                            aria-label="{% blocktranslate with label=column.label %}Pin {{ label }} so it stays in view while scrolling sideways{% endblocktranslate %}">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+                      </svg>
+                    </button>
+                  </div>
+                  {% comment %}
+                    The drag/keyboard resize grip. It sits in its own corner of the
+                    cell rather than inside .v-sort, so a pointerdown that starts a
+                    drag never lands on the sort link underneath it — see the
+                    stopPropagation in vantage-grid.js's own comment on this handle.
+                  {% endcomment %}
+                  <button type="button" class="v-col-resize" data-col-resize="{{ column.name }}"
+                          tabindex="-1"
+                          aria-label="{% blocktranslate with label=column.label %}Resize the {{ label }} column. Drag it, or focus it and press the Left and Right arrow keys{% endblocktranslate %}"></button>
+                </th>
+                {% endwith %}
+              {% endfor %}
+              {% if has_row_actions %}
+                <th scope="col" class="v-row-actions-cell">
+                  <span class="v-sr-only">{% translate "Actions" %}</span>
+                </th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              {% if groups %}{% for g in groups %}{% if g.at == forloop.parentloop.counter0 %}
+                <tr class="v-group-row"><td colspan="{{ columns|length|add:1 }}">{{ g.label }}</td></tr>
+              {% endif %}{% endfor %}{% endif %}
+              <tr role="row" data-grid-row data-pk="{{ row.pk }}"{% if row.url %} data-url="{{ row.url }}"{% endif %}{% if showing_tree %} data-depth="{{ row.depth }}" style="--v-depth: {{ row.depth }}"{% endif %}{% inline_row_attrs inline row.obj %}
+                  aria-rowindex="{{ page.start_index|add:forloop.counter0 }}"
+                  tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">
+                {% if actions or "change" in allowed %}
+                  <td role="gridcell" class="v-select-cell">
+                    <input type="checkbox" name="selected" value="{{ row.pk }}" tabindex="-1"
+                           data-select-row aria-label="{% blocktranslate with obj=row.obj|record_label %}Select {{ obj }}{% endblocktranslate %}">
+                  </td>
+                {% endif %}
+                {% for cell in row.cells %}
+                  {% comment %}
+                    An editable column renders a control instead of a value. The tag
+                    returns nothing for every other column, so the ordinary rendering
+                    below is reached by falling through rather than by the template
+                    deciding anything about editability — that decision belongs to
+                    vantage.inline and is made again, server-side, on every write.
+                  {% endcomment %}
+                  {% inline_cell inline row.obj columns forloop.counter0 as editor %}
+                  <td role="gridcell" data-col-index="{{ forloop.counter0 }}"{% with card_label=card_columns|dict_get:forloop.counter0 %}{% if card_label %} data-card data-label="{{ card_label }}"{% endif %}{% endwith %}>
+                    {% if editor %}{{ editor }}
+                    {% elif cell.is_link and row.url %}
+                      {% include "vantage/partials/cell_link.html" with url=row.url record=row.obj tabindex="-1" %}
+                    {% else %}
+                      {{ cell.value }}
+                    {% endif %}
+                  </td>
+                {% endfor %}
+                {% if has_row_actions %}
+                  <td class="v-row-actions-cell">{% slot "row_actions" object=row.obj %}</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+          {% if summary %}
+            {% comment %}
+              A single 32px strip carrying one aggregate per numeric column. It is the
+              highest value-per-pixel element on the page, and unlike the stat cards
+              above it needs no configuration to be useful.
+            {% endcomment %}
+            <tfoot class="v-table-summary">
+              <tr>
+                {% if actions or "change" in allowed %}<td class="v-select-cell"></td>{% endif %}
+                {% for column in columns %}
+                  <td data-col-index="{{ forloop.counter0 }}">
+                    {% with cell=summary|dict_get:column.name %}
+                      {% if cell %}
+                        <span class="v-summary-fn">{{ cell.function }}</span>
+                        <span class="v-summary-value">{{ cell.display }}</span>
+                      {% endif %}
+                    {% endwith %}
+                  </td>
+                {% endfor %}
+                {% if has_row_actions %}<td></td>{% endif %}
+              </tr>
+            </tfoot>
+          {% endif %}
+        </table>
+      {% elif query or has_active_filters %}
+        {% comment %}
+          State 2: the predicate returned nothing. Echo it back and offer to undo it —
+          never a create CTA, which would imply the list is empty when it is not. The
+          chips above are the "remove the one responsible" half of the same state.
+        {% endcomment %}
+        <div class="v-empty">
+          {% icon "search" class="v-empty-icon" %}
+          {% if query %}
+            <p class="v-empty-title">{% blocktranslate with label=panel.get_label_plural|lower %}No {{ label }} match “{{ query }}”.{% endblocktranslate %}</p>
+            <p class="v-empty-body">{% translate "Try a different search, or clear it to see everything." %}</p>
+            <a class="v-btn v-btn-secondary" href="{{ request.path }}">{% translate "Clear search" %}</a>
+          {% else %}
+            <p class="v-empty-title">{% blocktranslate with label=panel.get_label_plural|lower %}No {{ label }} match these filters.{% endblocktranslate %}</p>
+            <p class="v-empty-body">{% translate "Remove the one responsible above, or clear them all." %}</p>
+            <a class="v-btn v-btn-secondary" href="{{ request.path }}">{% translate "Clear all filters" %}</a>
+          {% endif %}
+        </div>
+      {% else %}
+        {# State 1: nothing exists yet. #}
+        <div class="v-empty">
+          {% icon "box" class="v-empty-icon" %}
+          <p class="v-empty-title">{% blocktranslate with label=panel.get_label_plural|lower %}No {{ label }} yet.{% endblocktranslate %}</p>
+          <p class="v-empty-body">{% translate "They will appear here once the first one is created." %}</p>
+        </div>
+      {% endif %}
+    </div>
+</form>
+
+{% if inline.enabled and rows %}
+  {% comment %}
+    Loaded here rather than from base.html, the same arrangement the grid controls and
+    the command palette use: a page with nothing editable on it pays for neither file.
+  {% endcomment %}
+  <link rel="stylesheet" href="{% static 'vantage/vantage-inline.css' %}">
+
+  {% comment %}
+    An empty form, and it is load-bearing. Every inline control carries
+    form="v-inline-form", which re-parents it away from the bulk-action form it is
+    physically nested inside. Without that, pressing Enter in a cell implicitly submits
+    a bulk action, and every cell on the page rides along in the POST body.
+
+    It must sit outside #v-action-form: HTML forbids nesting forms, and the parser
+    silently drops the inner one, which would put every control back in the action form
+    without anything looking wrong.
+  {% endcomment %}
+  <form id="v-inline-form" class="v-inline-form" data-inline-sink
+        aria-hidden="true"></form>
+
+  {% comment %}
+    The changeset bar. Persistent rather than a toast: it is the review step, and a
+    review step that fades after four seconds is not one. Hidden until something is
+    staged, and the count goes in the button's own label so nobody commits twelve edits
+    believing they are committing one.
+  {% endcomment %}
+  <div class="v-inline-bar" data-inline-bar hidden>
+    <span class="v-inline-bar-count" data-inline-count></span>
+    <span class="v-inline-bar-note" data-inline-note></span>
+    <div class="v-inline-bar-spacer"></div>
+    <button type="button" class="v-btn v-btn-ghost v-btn-sm" data-inline-discard>
+      {% translate "Discard" %}
+    </button>
+    <button type="button" class="v-btn v-btn-primary v-btn-sm" data-inline-save>
+      {% translate "Save changes" %}
+    </button>
+  </div>
+
+  {% comment %}
+    Announcements for cell mode and for the outcome of a save. A region of its own
+    rather than the grid's, so an edit never overwrites "row 4 of 55" mid-sentence.
+  {% endcomment %}
+  <div class="v-sr-only" role="status" aria-live="polite" data-inline-live></div>
+
+  {% include "vantage/partials/conflict.html" %}
+
+  {% comment %}
+    After vantage-grid.js in document order, which is what deferred scripts guarantee.
+    That ordering is not cosmetic: the grid's table-scoped keydown listener is
+    registered first, so a cell control that stops an arrow key from propagating is
+    stopping something that already exists rather than racing it.
+  {% endcomment %}
+  <script src="{% static 'vantage/vantage-inline.js' %}" defer></script>
+{% endif %}
+
+{% if rows %}
+  {% comment %}
+    The quick-peek drawer, non-modal on purpose: the list behind it stays live and
+    focus is never trapped, so Tab walks out of it the way it walks out of any other
+    region. A modal peek would be a worse detail page, not a faster one.
+
+    It is empty until something is peeked; the content is fetched from the record's
+    own detail URL, which means there is exactly one server-side renderer for a
+    record and the drawer can never drift from the page it previews.
+  {% endcomment %}
+  <aside class="v-grid-drawer" data-grid-drawer role="dialog"
+         aria-label="{% translate "Record preview" %}" tabindex="-1" hidden>
+    <header class="v-grid-drawer-head">
+      <h2 class="v-grid-drawer-title" data-drawer-title>{% translate "Preview" %}</h2>
+      <div class="v-grid-drawer-nav">
+        <button type="button" class="v-btn v-btn-ghost v-btn-sm" data-drawer-prev
+                aria-label="{% translate "Peek the previous record" %}">↑</button>
+        <button type="button" class="v-btn v-btn-ghost v-btn-sm" data-drawer-next
+                aria-label="{% translate "Peek the next record" %}">↓</button>
+        <a class="v-btn v-btn-secondary v-btn-sm" data-drawer-open href="#">{% translate "Open" %}</a>
+        <button type="button" class="v-btn v-btn-ghost v-btn-sm v-btn-icon"
+                data-drawer-close aria-label="{% translate "Close preview" %}">{% icon "x" %}</button>
+      </div>
+    </header>
+    {% comment %}
+      Not a live region: focus moves in here on open, so the drawer is read because
+      it is focused. Marking it live as well would read the whole record twice.
+    {% endcomment %}
+    <div class="v-grid-drawer-body" data-drawer-body aria-busy="false"></div>
+  </aside>
+{% endif %}
+
+{% endif %}{# list_mode #}
+
+    {% if page.paginator.num_pages > 1 %}
+    <div class="v-pagination">
+      <span class="v-pagination-info">
+        {% blocktranslate with start=page.start_index end=page.end_index total=paginator.count %}{{ start }}–{{ end }} of {{ total }}{% endblocktranslate %}
+      </span>
+      <div class="v-pagination-controls">
+        {% if page.has_previous %}
+          <a class="v-btn v-btn-secondary v-btn-sm"
+             href="?{% querystring_replace page=page.previous_page_number %}">{% translate "Previous" %}</a>
+        {% else %}
+          <button class="v-btn v-btn-secondary v-btn-sm" disabled>{% translate "Previous" %}</button>
+        {% endif %}
+        {% if page.has_next %}
+          <a class="v-btn v-btn-secondary v-btn-sm"
+             href="?{% querystring_replace page=page.next_page_number %}">{% translate "Next" %}</a>
+        {% else %}
+          <button class="v-btn v-btn-secondary v-btn-sm" disabled>{% translate "Next" %}</button>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>{# .v-list-main #}
+</div>{# .v-list-layout #}
+</div>{# .v-grid #}
+
+{% slot "after_list" %}
+{% endblock %}
