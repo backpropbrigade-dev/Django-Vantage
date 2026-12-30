@@ -11,10 +11,10 @@ answered.
 
 Report privately by either route:
 
-- **Preferred —** [open a private advisory on GitHub](https://github.com/Pythondeveloper6/django-vantage/security/advisories/new).
+- **Preferred —** 
   It creates a private thread with the maintainers and a place to draft the eventual
   disclosure and CVE.
-- **Email —** <pythondeveloper6@gmail.com>, with `django-vantage security` in the
+- **Email —** <anemgnanaganesh985546@gmail.com>, with `django-vantage security` in the
   subject line.
 
 Please include, as far as you have it:
