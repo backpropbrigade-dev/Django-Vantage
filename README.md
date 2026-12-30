@@ -14,14 +14,6 @@ Zero config to start. One line to override anything.
 [![Downloads](https://api.pepy.tech/personalized-badge/django-vantage?period=TOTAL&units=NONE&left_text=Downloads&right_color=BLUE)](https://pepy.tech/projects/django-vantage)
 [![Python](https://img.shields.io/pypi/pyversions/django-vantage?color=4f46e5&logo=python&logoColor=white)](https://pypi.org/project/django-vantage/)
 [![Django](https://img.shields.io/pypi/frameworkversions/django/django-vantage?color=0c4b33&label=django&logo=django&logoColor=white)](https://pypi.org/project/django-vantage/)
-[![CI](https://github.com/Pythondeveloper6/django-vantage/actions/workflows/ci.yml/badge.svg)](https://github.com/Pythondeveloper6/django-vantage/actions/workflows/ci.yml)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-4f46e5?logo=opensourceinitiative&logoColor=white)](https://github.com/Pythondeveloper6/django-vantage/blob/main/LICENSE)
-[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Pythondeveloper6)
-
-[**Documentation**](https://pythondeveloper6.github.io/django-vantage/) ·
-[Getting started](https://pythondeveloper6.github.io/django-vantage/getting-started/) ·
-[Changelog](https://github.com/Pythondeveloper6/django-vantage/blob/main/CHANGELOG.md) ·
-[FAQ](https://pythondeveloper6.github.io/django-vantage/faq/)
 
 </div>
 
